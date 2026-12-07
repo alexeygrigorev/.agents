@@ -5,7 +5,7 @@ REAL_GH="$(command -v -p gh 2>/dev/null || echo /usr/bin/gh)"
 
 # Find the real gh binary (skip this wrapper)
 for p in $(echo "$PATH" | tr ':' '\n'); do
-    if [[ "$p/gh" != "$0" && -x "$p/gh" ]]; then
+    if [[ -x "$p/gh" && "$(readlink -f "$p/gh")" != "$(readlink -f "$0")" ]]; then
         REAL_GH="$p/gh"
         break
     fi
@@ -25,6 +25,22 @@ if [[ "$1" == "repo" && "$2" == "delete" ]]; then
     else
         echo "To bypass, run the real binary directly: $REAL_GH repo delete ..."
         exit 1
+    fi
+fi
+
+# `gh run watch` refreshes every 3 s by default (~1200+ core API calls/h per
+# watcher). Many agent sessions watch the same runs at once and exhausted the
+# shared 5000/h budget, breaking the website release follower (intake
+# b5b1d794, 2026-12-07). Default to 30 s unless the caller sets an interval.
+if [[ "$1" == "run" && "$2" == "watch" ]]; then
+    has_interval=0
+    for arg in "$@"; do
+        case "$arg" in
+            -i|-i[0-9]*|--interval|--interval=*) has_interval=1 ;;
+        esac
+    done
+    if [[ "$has_interval" == 0 ]]; then
+        set -- "$@" --interval "${GH_RUN_WATCH_INTERVAL:-30}"
     fi
 fi
 
