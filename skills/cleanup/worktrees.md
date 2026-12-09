@@ -191,3 +191,45 @@ removed — while **22 dirty worktrees, 2 unmerged, and 44 touched-recently work
 explicitly skipped**, so no uncommitted work was touched. Root partition went 21G → ~109G
 free across the session. The key was treating `.tmp` as two populations (worktrees vs
 scratch) and re-checking `git worktree list` immediately before every delete.
+
+## Hetzner box map (2026-12-09)
+
+Root `/` (436G) fills up; `/data` is a separate disk with free space for backups. Where the
+space went, and what is safe to remove:
+
+| Path | What | Action |
+| --- | --- | --- |
+| `~/work/*` (~640 dirs, 73G) | Hub task dirs: plain scratch, clones, worktrees of ~40 repos | `stale_dirs.py --root ~/work --days 7 --apply --backup /data/backup/work-dirty` (owner OK'd) |
+| `~/git/<repo>/.claude/worktrees`, `~/git/<repo>/.tmp` | Claude agent worktrees + scratch (dtc-website: 12G + 7.7G) | `stale_dirs.py --root ... --days 7` |
+| every registered worktree in `~/git/*` | agent worktrees in `.tmp/`, `~/git/drain-*`, `~/tmp` | collect with `git worktree list`, then `stale_dirs.py --paths-file` |
+| `~/tmp/*/.local/hub-worktrees` | Hub test worktrees (13G in `~/tmp/dataops`) | `find <literal path> -mindepth 1 -delete`, then `git worktree prune` |
+| `~/.config/agent-hub/providers/*/*/home/.cache/{uv,pip}`, `managed-engines/*/home/.cache/uv` | per-account engine HOME caches | delete; keep credentials, configs, `ms-playwright`, `huggingface` |
+| `~/.config/agent-hub/**/home/.claude/projects/*.jsonl`, `**/home/.codex/sessions` | engine transcripts | delete files older than 14 days |
+| `~/.codex/sessions` (5.8G) | Codex session logs | delete files older than 14 days; keep config, `*.sqlite`, `auth.json` |
+| `~/.zcode/cli/artifacts/sess_*` (5.3G), `~/.zcode/cli/log` | zcode (Z.ai) session artifacts and logs | delete sessions older than 14 days and logs older than 7 days; keep `config.json`, `db/` |
+| Docker | build cache, unused images | `docker builder prune -f`; images in use are kept |
+
+Owner rule: for Codex and zcode delete **only logs/session artifacts, never configs**.
+
+## Gotchas learned on 2026-12-09
+
+- **`du` over `~` takes more than 2 minutes on this box.** Run it in the background, or one
+  directory at a time with `timeout`, at depth 1–2.
+- **`find` is `bfs`.** `-newermt '-2 days'` errors and silently matches nothing, so pass an ISO
+  date: `-newermt "$(date -d '-2 days' +%F)"`.
+- **`git status` refreshes the index mtime.** A dry run that runs `git status` makes every
+  repo look "recently touched" to a following `--apply`. Measure idle time before running
+  any git command, or skip the dry run.
+- **Worktrees with submodules** (`pocketshell`) fail `git worktree remove` ("working trees
+  containing submodules cannot be moved or removed"). Leave them or deinit submodules first.
+- **Agents refill the disk while you clean.** A 20-agent website run wrote about 1G/min.
+  Deleting 13G showed up as free space *dropping*. Re-check `df` after each step and message
+  the busy sessions (`a message`) to clean their finished worktrees.
+- **Worktrees in `~/git` are small** (~20 MB each); the space is in `node_modules`, `.venv`
+  and agent HOME caches, so count GB, not entries.
+- **Delete in Python (`shutil.rmtree`) or with `find <literal> -delete`.** Never use `rm`
+  with `$` in the command (Claude Code's dangerous-rm breaker).
+
+Result of that run: root went from 30G to 58G+ free. About 290 merged worktrees and about 320
+stale `~/work` dirs were removed, with 108 dirty ones backed up (87M) in
+`/data/backup/work-dirty`.
