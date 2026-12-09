@@ -23,3 +23,7 @@ Do this instead:
 - Don't chain `echo`/`ls`/`mkdir` checks around a removal in the same call when anything in it uses `$`.
 - Avoid deleting at all where possible. Write each run's output to a fresh unique directory, e.g. `.../shots/run-<timestamp>`, instead of emptying an old one.
 - `find /literal/path -mindepth 1 -delete` is fine. `find "$D" -delete` is not.
+
+## Read repo rules from `origin/main`, not a stale checkout
+
+The project `AGENTS.md`/`CLAUDE.md` that loads at session start comes from the working copy, which can be detached or far behind and still carry rules Alexey has replaced. Before acting on any repo rule (git flow, PRs, deploys), run `git fetch origin` and `git status -sb`; if the checkout is detached or behind `origin/main`, read rule files with `git show origin/main:<path>`. Standing default for every repo: no PRs, push straight to `main` unless Alexey asks for a PR (bots-management `agents/contracts/repository-changes.md`).
